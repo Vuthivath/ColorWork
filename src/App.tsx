@@ -91,6 +91,15 @@ function getGoldenRatioPalette(h: number, s: number, v: number, count = 5): stri
 
 type ViewMode = 'picker' | 'wheel' | 'mixer';
 type HarmonyMode = 'complementary' | 'triadic' | 'analogous' | 'split' | 'tetradic' | 'square' | 'monochromatic';
+type ExportFormat = 'css' | 'json';
+
+function buildExportText(colors: string[], format: ExportFormat, names?: string[]): string {
+    const keys = colors.map((_, i) => (names?.[i] ?? `color-${i + 1}`).toLowerCase());
+    if (format === 'css') {
+        return `:root {\n${colors.map((hex, i) => `  --${keys[i]}: ${hex};`).join('\n')}\n}`;
+    }
+    return JSON.stringify(Object.fromEntries(colors.map((hex, i) => [keys[i], hex])), null, 2);
+}
 
 function mixHex(hexA: string, hexB: string, ratio: number): string {
     const parse = (hex: string) => {
@@ -221,6 +230,16 @@ export function App() {
         }
     };
 
+    const copyExport = async (colors: string[], format: ExportFormat, names?: string[]) => {
+        try {
+            await navigator.clipboard.writeText(buildExportText(colors, format, names));
+            setCopied(format);
+            setTimeout(() => setCopied(null), 1200);
+        } catch {
+            // Clipboard may be unavailable
+        }
+    };
+
     const exportPaletteImage = (colors: string[]) => {
         const swatchSize = 96;
         const gap = 16;
@@ -254,11 +273,46 @@ export function App() {
             ctx.fillText(hex.toUpperCase(), x + swatchSize / 2, y + swatchSize + 20);
         });
 
-        const link = document.createElement('a');
-        link.download = 'colorwork-palette.png';
-        link.href = canvas.toDataURL('image/png');
-        link.click();
+        canvas.toBlob(async (blob) => {
+            if (!blob) return;
+            const file = new File([blob], 'colorwork-palette.png', {type: 'image/png'});
+            const isTouch = window.matchMedia('(pointer: coarse)').matches;
+
+            if (isTouch && navigator.canShare?.({files: [file]})) {
+                try {
+                    await navigator.share({files: [file]});
+                } catch {
+                    // user cancelled the share sheet
+                }
+                return;
+            }
+
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.download = 'colorwork-palette.png';
+            link.href = url;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }, 'image/png');
     };
+
+    const renderExportRow = (colors: string[], names?: string[]) => (
+        <div className="export-row">
+            <button type="button" className="export-btn" onClick={() => exportPaletteImage(colors)}>
+                Export IMG
+            </button>
+            <button type="button" className="export-btn" onClick={() => copyExport(colors, 'css', names)}>
+                {copied === 'css' ? 'Copied' : 'Copy CSS'}
+            </button>
+            <button type="button" className="export-btn" onClick={() => copyExport(colors, 'json', names)}>
+                {copied === 'json' ? 'Copied' : 'Copy JSON'}
+            </button>
+        </div>
+    );
+
+    const mixColors = [0, 0.25, mixRatio, 0.75, 1].map((r) =>
+        mixHex(isValidHex(mixA) ? mixA : '#3b82f6', isValidHex(mixB) ? mixB : '#f59e0b', r),
+    );
 
     return (
         <>
@@ -410,14 +464,7 @@ export function App() {
                                 ))}
                             </div>
 
-                            <div className="export-row">
-                                <button
-                                    type="button"
-                                    className="export-btn"
-                                    onClick={() => exportPaletteImage(palette)}>
-                                    Export IMG
-                                </button>
-                            </div>
+                            {renderExportRow(palette, PALETTE_ROLES)}
 
                             <p className="hint">Golden ratio hue steps (φ⁻¹ ≈ 0.618). Click a swatch to copy.</p>
                         </>
@@ -482,16 +529,7 @@ export function App() {
                             ))}
                         </div>
 
-                        <div className="export-row">
-                            <button
-                                type="button"
-                                className="export-btn"
-                                onClick={() =>
-                                    exportPaletteImage(getHarmonyColors(h, s, v, harmonyMode).map((c) => c.hex))
-                                }>
-                                Export IMG
-                            </button>
-                        </div>
+                        {renderExportRow(getHarmonyColors(h, s, v, harmonyMode).map((c) => c.hex))}
                     </>
                 )}
 
@@ -499,18 +537,6 @@ export function App() {
                     <>
                         <div className="mixer-card">
                             <div className="mixer-inputs">
-                                <button
-                                    type="button"
-                                    className="swap-btn"
-                                    aria-label="Swap colors"
-                                    title="Swap colors"
-                                    onClick={() => {
-                                        setMixA(mixB);
-                                        setMixB(mixA);
-                                    }}>
-                                    ⇄
-                                </button>
-
                                 <label className="mixer-col">
                                     <span>Color A</span>
                                     <input
@@ -558,11 +584,7 @@ export function App() {
 
                         <div className="palette">
                             {[0, 0.25, mixRatio, 0.75, 1].map((r, idx) => {
-                                const hex = mixHex(
-                                    isValidHex(mixA) ? mixA : '#3b82f6',
-                                    isValidHex(mixB) ? mixB : '#f59e0b',
-                                    r,
-                                );
+                                const hex = mixColors[idx];
                                 return (
                                     <button
                                         key={`${hex}-${idx}`}
@@ -580,24 +602,7 @@ export function App() {
                             })}
                         </div>
 
-                        <div className="export-row">
-                            <button
-                                type="button"
-                                className="export-btn"
-                                onClick={() =>
-                                    exportPaletteImage(
-                                        [0, 0.25, mixRatio, 0.75, 1].map((r) =>
-                                            mixHex(
-                                                isValidHex(mixA) ? mixA : '#3b82f6',
-                                                isValidHex(mixB) ? mixB : '#f59e0b',
-                                                r,
-                                            ),
-                                        ),
-                                    )
-                                }>
-                                Export IMG
-                            </button>
-                        </div>
+                        {renderExportRow(mixColors)}
                     </>
                 )}
             </main>
