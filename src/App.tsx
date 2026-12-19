@@ -1034,7 +1034,7 @@ export function App() {
 
                         <div className="contrast-preview" style={{color: textColor, backgroundColor: bgColor}}>
                             <strong>Sample heading</strong>
-                            <p>The quick brown fox jumps over the lazy dog.</p>
+                            <p>Doom demands banana split!</p>
                         </div>
 
                         <div className="contrast-ratio">{ratio.toFixed(2)} : 1</div>
