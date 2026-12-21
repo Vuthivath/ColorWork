@@ -1,13 +1,39 @@
 import {useEffect, useRef, useState} from 'react';
+import type {ReactNode} from 'react';
 import './App.css';
 import {HexColorPicker, HexColorInput} from 'react-colorful';
+import {
+    Bookmark,
+    Check,
+    Contrast,
+    Copy,
+    Image as ImageIcon,
+    Layers,
+    Menu,
+    Moon,
+    Palette,
+    Pipette,
+    RotateCcw,
+    SlidersHorizontal,
+    Sun,
+    Upload,
+    X,
+} from 'lucide-react';
 
 const GOLDEN_RATIO_CONJUGATE = 0.618033988749895;
 const PALETTE_ROLES = ['Primary', 'Accent', 'Secondary', 'Tertiary', 'Highlight'];
 
-type ViewMode = 'picker' | 'wheel' | 'mixer' | 'contrast' | 'blend' | 'saved';
+type ViewMode = 'picker' | 'wheel' | 'mixer' | 'contrast' | 'blend' | 'extract' | 'saved';
 type HarmonyMode = 'complementary' | 'triadic' | 'analogous' | 'split' | 'tetradic' | 'square' | 'monochromatic';
 type ExportFormat = 'css' | 'json';
+type ColorFormat = 'hex' | 'rgb' | 'hsl' | 'hsv';
+
+const COLOR_FORMATS: {id: ColorFormat; label: string}[] = [
+    {id: 'hex', label: 'HEX'},
+    {id: 'rgb', label: 'RGB'},
+    {id: 'hsl', label: 'HSL'},
+    {id: 'hsv', label: 'HSV'},
+];
 type BlendMode =
     | 'normal'
     | 'multiply'
@@ -33,6 +59,19 @@ type SavedPalette = {
 };
 
 const STORAGE_KEY = 'colorwork-saved-palettes';
+const THEME_KEY = 'colorwork-theme';
+
+type ThemeMode = 'light' | 'dark';
+
+function loadInitialTheme(): ThemeMode {
+    try {
+        const stored = localStorage.getItem(THEME_KEY);
+        if (stored === 'light' || stored === 'dark') return stored;
+    } catch {
+        // Storage may be unavailable
+    }
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 
 function loadSavedPalettes(): SavedPalette[] {
     try {
@@ -156,6 +195,94 @@ function hsvToHex(h: number, s: number, v: number): string {
     }
 
     return rgbNormToHex(r, g, b);
+}
+
+function formatColor(hex: string, format: ColorFormat): string {
+    if (format === 'hex') return hex;
+    const [r, g, b] = hexToRgbNorm(hex);
+    if (format === 'rgb') {
+        return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
+    }
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const d = max - min;
+    let h = 0;
+    if (d !== 0) {
+        if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h /= 6;
+    }
+    if (format === 'hsv') {
+        const s = max === 0 ? 0 : d / max;
+        return `hsv(${Math.round(h * 360)}, ${Math.round(s * 100)}%, ${Math.round(max * 100)}%)`;
+    }
+    const l = (max + min) / 2;
+    const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    return `hsl(${Math.round(h * 360)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
+}
+
+function extractProminentColors(img: HTMLImageElement, count = 5): string[] {
+    const maxDim = 160;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+    if (!ctx) return [];
+
+    ctx.drawImage(img, 0, 0, width, height);
+    const data = ctx.getImageData(0, 0, width, height).data;
+
+    const bucketSize = 24;
+    const buckets = new Map<string, {count: number; r: number; g: number; b: number}>();
+
+    for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3];
+        if (a < 128) continue;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const key = `${Math.round(r / bucketSize)}-${Math.round(g / bucketSize)}-${Math.round(b / bucketSize)}`;
+        const entry = buckets.get(key);
+        if (entry) {
+            entry.count += 1;
+            entry.r += r;
+            entry.g += g;
+            entry.b += b;
+        } else {
+            buckets.set(key, {count: 1, r, g, b});
+        }
+    }
+
+    const sorted = Array.from(buckets.values())
+        .sort((a, b) => b.count - a.count)
+        .map((b) => ({
+            r: b.r / b.count,
+            g: b.g / b.count,
+            b: b.b / b.count,
+        }));
+
+    const picked: {r: number; g: number; b: number}[] = [];
+    const minDistSq = 55 * 55;
+
+    for (const c of sorted) {
+        if (picked.length >= count) break;
+        const isDistinct = picked.every((p) => (p.r - c.r) ** 2 + (p.g - c.g) ** 2 + (p.b - c.b) ** 2 >= minDistSq);
+        if (isDistinct) picked.push(c);
+    }
+
+    if (picked.length < count) {
+        for (const c of sorted) {
+            if (picked.length >= count) break;
+            if (!picked.includes(c)) picked.push(c);
+        }
+    }
+
+    return picked.map((c) => rgbNormToHex(c.r / 255, c.g / 255, c.b / 255));
 }
 
 function getLuminance(hex: string): number {
@@ -349,14 +476,26 @@ function blendColors(baseHex: string, topHex: string, mode: BlendMode): string {
 export function App() {
     const [view, setView] = useState<ViewMode>('picker');
     const [menuOpen, setMenuOpen] = useState(false);
+    const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
     const [loading, setLoading] = useState(true);
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+    useEffect(() => {
+        document.documentElement.setAttribute('data-theme', theme);
+        try {
+            localStorage.setItem(THEME_KEY, theme);
+        } catch {
+            // Storage may be unavailable
+        }
+    }, [theme]);
 
     // Picker & Wheel state
     const [hsv, setHsv] = useState<[number, number, number]>(() => hexToHsv('#3b82f6'));
     const [hexInput, setHexInput] = useState('#3b82f6');
+    const [colorFormat, setColorFormat] = useState<ColorFormat>('hex');
     const [harmonyMode, setHarmonyMode] = useState<HarmonyMode>('complementary');
     const svRef = useRef<HTMLDivElement>(null);
+    const wheelRef = useRef<HTMLDivElement>(null);
 
     // Mixer state
     const [mixA, setMixA] = useState('#3b82f6');
@@ -376,6 +515,30 @@ export function App() {
     const [blendEditing, setBlendEditing] = useState<'base' | 'top' | null>(null);
 
     const [savedPalettes, setSavedPalettes] = useState<SavedPalette[]>(loadSavedPalettes);
+
+    // Image Extractor state
+    const [extractedImageUrl, setExtractedImageUrl] = useState<string | null>(null);
+    const [extractedColors, setExtractedColors] = useState<string[]>([]);
+    const [extractFileName, setExtractFileName] = useState<string | null>(null);
+
+    const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+            const dataUrl = typeof reader.result === 'string' ? reader.result : null;
+            if (!dataUrl) return;
+            const img = new Image();
+            img.onload = () => {
+                setExtractedImageUrl(dataUrl);
+                setExtractFileName(file.name.replace(/\.[^/.]+$/, ''));
+                setExtractedColors(extractProminentColors(img, 5));
+            };
+            img.src = dataUrl;
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+    };
 
     useEffect(() => {
         try {
@@ -467,6 +630,28 @@ export function App() {
         updateFromSvPointer(e.clientX, e.clientY);
     };
 
+    const updateFromWheelPointer = (clientX: number, clientY: number) => {
+        const rect = wheelRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const angleDeg = (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI + 90;
+        const nextH = ((angleDeg + 360) % 360) / 360;
+        const nextHex = hsvToHex(nextH, s, v);
+        setHsv([nextH, s, v]);
+        setHexInput(nextHex);
+    };
+
+    const handleWheelPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        updateFromWheelPointer(e.clientX, e.clientY);
+    };
+
+    const handleWheelPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (e.buttons !== 1) return;
+        updateFromWheelPointer(e.clientX, e.clientY);
+    };
+
     const handleHueChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const nextH = parseFloat(e.target.value);
         const nextHex = hsvToHex(nextH, s, v);
@@ -547,6 +732,20 @@ export function App() {
         }, 'image/png');
     };
 
+    const renderFormatSwitch = () => (
+        <div className="format-switch" role="group" aria-label="Color code format">
+            {COLOR_FORMATS.map((fmt) => (
+                <button
+                    key={fmt.id}
+                    type="button"
+                    className={`format-btn ${colorFormat === fmt.id ? 'active' : ''}`}
+                    onClick={() => setColorFormat(fmt.id)}>
+                    {fmt.label}
+                </button>
+            ))}
+        </div>
+    );
+
     const renderExportRow = (colors: string[], names?: string[], label = viewMeta[view].title) => (
         <div className="export-row">
             <button type="button" className="export-btn" onClick={() => savePalette(colors, label)}>
@@ -580,16 +779,18 @@ export function App() {
         mixer: {title: 'Interactive Color Mixer', sub: 'Blend Two Colors'},
         contrast: {title: 'Contrast Checker', sub: 'WCAG Contrast Ratio'},
         blend: {title: 'Blend Modes', sub: 'CSS / W3C Compositing Modes'},
+        extract: {title: 'Image Extractor', sub: 'Canvas Pixel Color Sampling'},
         saved: {title: 'Saved Palettes', sub: 'Stored Locally in Browser'},
     };
 
-    const navItems: {id: ViewMode; label: string}[] = [
-        {id: 'picker', label: 'Color Picker'},
-        {id: 'wheel', label: 'Color Harmony Wheel'},
-        {id: 'mixer', label: 'Interactive Color Mixer'},
-        {id: 'blend', label: 'Blend Modes'},
-        {id: 'contrast', label: 'Contrast Checker'},
-        {id: 'saved', label: `Saved Palettes (${savedPalettes.length})`},
+    const navItems: {id: ViewMode; label: string; icon: ReactNode; badge?: number}[] = [
+        {id: 'picker', label: 'Color Picker', icon: <Pipette size={17} />},
+        {id: 'wheel', label: 'Color Harmony Wheel', icon: <Palette size={17} />},
+        {id: 'mixer', label: 'Interactive Color Mixer', icon: <SlidersHorizontal size={17} />},
+        {id: 'blend', label: 'Blend Modes', icon: <Layers size={17} />},
+        {id: 'contrast', label: 'Contrast Checker', icon: <Contrast size={17} />},
+        {id: 'extract', label: 'Image Extractor', icon: <ImageIcon size={17} />},
+        {id: 'saved', label: 'Saved Palettes', icon: <Bookmark size={17} />, badge: savedPalettes.length},
     ];
 
     return (
@@ -600,17 +801,25 @@ export function App() {
                 aria-label={menuOpen ? 'Close menu' : 'Open menu'}
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((prev) => !prev)}>
-                <span className="hamburger-lines" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                </span>
+                {menuOpen ? <X size={20} strokeWidth={1.85} /> : <Menu size={20} strokeWidth={1.85} />}
+            </button>
+
+            <button
+                type="button"
+                className="theme-toggle-btn"
+                aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}>
+                {theme === 'dark' ? <Sun size={18} strokeWidth={1.85} /> : <Moon size={18} strokeWidth={1.85} />}
             </button>
 
             {menuOpen && <div className="menu-backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
 
             <aside className={`side-menu ${menuOpen ? 'open' : ''}`} aria-label="Menu">
-                <div className="side-menu-title">ColorWork</div>
+                <div className="side-menu-header">
+                    <img src="/favicon/favicon.png?v=2" alt="" className="side-menu-logo" />
+                    <div className="side-menu-title">ColorWork</div>
+                </div>
                 <nav className="side-menu-nav">
                     {navItems.map((item) => (
                         <button
@@ -621,13 +830,22 @@ export function App() {
                                 setView(item.id);
                                 setMenuOpen(false);
                             }}>
-                            {item.label}
+                            <span className="side-menu-item-icon" aria-hidden="true">
+                                {item.icon}
+                            </span>
+                            <span className="side-menu-item-label">{item.label}</span>
+                            {typeof item.badge === 'number' && <span className="side-menu-badge">{item.badge}</span>}
                         </button>
                     ))}
-                    <button type="button" className="side-menu-item" onClick={resetAll}>
-                        Reset Color
-                    </button>
                 </nav>
+                <div className="side-menu-footer">
+                    <button type="button" className="side-menu-item reset" onClick={resetAll}>
+                        <span className="side-menu-item-icon" aria-hidden="true">
+                            <RotateCcw size={17} />
+                        </span>
+                        <span className="side-menu-item-label">Reset Color</span>
+                    </button>
+                </div>
             </aside>
 
             <main className="container">
@@ -679,31 +897,43 @@ export function App() {
                                 onChange={handleHueChange}
                             />
 
+                            {renderFormatSwitch()}
+
                             <div className="picker-footer">
                                 <span className="color-preview" style={{backgroundColor: currentHex}} />
                                 <input
                                     type="text"
                                     className="hex-input"
-                                    aria-label="Hex color"
-                                    value={hexInput}
+                                    aria-label={`${colorFormat.toUpperCase()} color`}
+                                    value={colorFormat === 'hex' ? hexInput : formatColor(currentHex, colorFormat)}
+                                    readOnly={colorFormat !== 'hex'}
                                     onChange={(e) => handleHexChange(e.target.value)}
                                 />
+                                <button
+                                    type="button"
+                                    className="copy-icon-btn"
+                                    aria-label="Copy color code"
+                                    title="Copy color code"
+                                    onClick={() => copyText(formatColor(currentHex, colorFormat), 'picker-code')}>
+                                    {copiedKey === 'picker-code' ? <Check size={15} /> : <Copy size={15} />}
+                                </button>
                             </div>
                         </div>
 
                         <div className="palette">
                             {palette.map((hex, index) => {
                                 const key = `picker-${index}`;
+                                const label = formatColor(hex, colorFormat);
                                 return (
                                     <button
                                         key={key}
                                         type="button"
                                         className="swatch"
-                                        onClick={() => copyText(hex, key)}
+                                        onClick={() => copyText(label, key)}
                                         title="Click to copy">
                                         <span className="swatch-box" style={{backgroundColor: hex}} />
                                         <span className="swatch-role">{PALETTE_ROLES[index]}</span>
-                                        <span>{copiedKey === key ? 'Copied' : hex}</span>
+                                        <span>{copiedKey === key ? 'Copied' : label}</span>
                                     </button>
                                 );
                             })}
@@ -730,7 +960,11 @@ export function App() {
                         </div>
 
                         <div className="wheel-card">
-                            <div className="wheel-wrap">
+                            <div
+                                ref={wheelRef}
+                                className="wheel-wrap"
+                                onPointerDown={handleWheelPointerDown}
+                                onPointerMove={handleWheelPointerMove}>
                                 <div className="color-wheel" />
                                 {getHarmonyColors(h, s, v, harmonyMode).map((item, idx) => {
                                     const rad = ((item.angle - 90) * Math.PI) / 180;
@@ -757,20 +991,23 @@ export function App() {
                                 value={h}
                                 onChange={handleHueChange}
                             />
+
+                            {renderFormatSwitch()}
                         </div>
 
                         <div className="palette">
                             {getHarmonyColors(h, s, v, harmonyMode).map((item, idx) => {
                                 const key = `wheel-${idx}`;
+                                const label = formatColor(item.hex, colorFormat);
                                 return (
                                     <button
                                         key={key}
                                         type="button"
                                         className="swatch"
-                                        onClick={() => copyText(item.hex, key)}
+                                        onClick={() => copyText(label, key)}
                                         title="Click to copy">
                                         <span className="swatch-box" style={{backgroundColor: item.hex}} />
-                                        <span>{copiedKey === key ? 'Copied' : item.hex}</span>
+                                        <span>{copiedKey === key ? 'Copied' : label}</span>
                                     </button>
                                 );
                             })}
@@ -793,7 +1030,7 @@ export function App() {
                                         style={{backgroundColor: isValidHex(mixA) ? mixA : '#3b82f6'}}
                                         onClick={() => setMixEditing(mixEditing === 'a' ? null : 'a')}
                                     />
-                                    <span>{mixA}</span>
+                                    <span>{formatColor(isValidHex(mixA) ? mixA : '#3b82f6', colorFormat)}</span>
                                 </div>
 
                                 <button
@@ -817,7 +1054,7 @@ export function App() {
                                         style={{backgroundColor: isValidHex(mixB) ? mixB : '#f59e0b'}}
                                         onClick={() => setMixEditing(mixEditing === 'b' ? null : 'b')}
                                     />
-                                    <span>{mixB}</span>
+                                    <span>{formatColor(isValidHex(mixB) ? mixB : '#f59e0b', colorFormat)}</span>
                                 </div>
                             </div>
 
@@ -847,24 +1084,26 @@ export function App() {
                                 onChange={(e) => setMixRatio(parseFloat(e.target.value))}
                             />
                             <span className="hint">{Math.round(mixRatio * 100)}%</span>
+                            {renderFormatSwitch()}
                         </div>
 
                         <div className="palette">
                             {[0, 0.25, mixRatio, 0.75, 1].map((r, idx) => {
                                 const hex = mixColors[idx];
                                 const key = `mixer-${idx}`;
+                                const label = formatColor(hex, colorFormat);
                                 return (
                                     <button
                                         key={key}
                                         type="button"
                                         className="swatch"
-                                        onClick={() => copyText(hex, key)}
+                                        onClick={() => copyText(label, key)}
                                         title="Click to copy">
                                         <span className="swatch-box" style={{backgroundColor: hex}} />
                                         <span className="swatch-role">
                                             {idx === 2 ? 'Mixed' : `${Math.round(r * 100)}%`}
                                         </span>
-                                        <span>{copiedKey === key ? 'Copied' : hex}</span>
+                                        <span>{copiedKey === key ? 'Copied' : label}</span>
                                     </button>
                                 );
                             })}
@@ -899,7 +1138,7 @@ export function App() {
                                         style={{backgroundColor: blendBase}}
                                         onClick={() => setBlendEditing(blendEditing === 'base' ? null : 'base')}
                                     />
-                                    <span>{blendBase}</span>
+                                    <span>{formatColor(blendBase, colorFormat)}</span>
                                 </div>
 
                                 <button
@@ -923,7 +1162,7 @@ export function App() {
                                         style={{backgroundColor: blendTop}}
                                         onClick={() => setBlendEditing(blendEditing === 'top' ? null : 'top')}
                                     />
-                                    <span>{blendTop}</span>
+                                    <span>{formatColor(blendTop, colorFormat)}</span>
                                 </div>
                             </div>
 
@@ -951,7 +1190,8 @@ export function App() {
                                 />
                             </div>
 
-                            <div className="blend-result-hex">{blendResult}</div>
+                            <div className="blend-result-hex">{formatColor(blendResult, colorFormat)}</div>
+                            {renderFormatSwitch()}
                         </div>
 
                         <div className="palette">
@@ -959,18 +1199,21 @@ export function App() {
                                 {label: 'Base', hex: blendBase, key: 'blend-base'},
                                 {label: 'Blend', hex: blendTop, key: 'blend-top'},
                                 {label: 'Result', hex: blendResult, key: 'blend-result'},
-                            ].map((item) => (
-                                <button
-                                    key={item.key}
-                                    type="button"
-                                    className="swatch"
-                                    onClick={() => copyText(item.hex, item.key)}
-                                    title="Click to copy">
-                                    <span className="swatch-box" style={{backgroundColor: item.hex}} />
-                                    <span className="swatch-role">{item.label}</span>
-                                    <span>{copiedKey === item.key ? 'Copied' : item.hex}</span>
-                                </button>
-                            ))}
+                            ].map((item) => {
+                                const value = formatColor(item.hex, colorFormat);
+                                return (
+                                    <button
+                                        key={item.key}
+                                        type="button"
+                                        className="swatch"
+                                        onClick={() => copyText(value, item.key)}
+                                        title="Click to copy">
+                                        <span className="swatch-box" style={{backgroundColor: item.hex}} />
+                                        <span className="swatch-role">{item.label}</span>
+                                        <span>{copiedKey === item.key ? 'Copied' : value}</span>
+                                    </button>
+                                );
+                            })}
                         </div>
 
                         {renderExportRow([blendBase, blendTop, blendResult], ['Base', 'Blend', 'Result'])}
@@ -989,7 +1232,7 @@ export function App() {
                                     style={{backgroundColor: textColor}}
                                     onClick={() => setEditing(editing === 'text' ? null : 'text')}
                                 />
-                                <span>{textColor}</span>
+                                <span>{formatColor(textColor, colorFormat)}</span>
                             </div>
 
                             <button
@@ -1012,9 +1255,11 @@ export function App() {
                                     style={{backgroundColor: bgColor}}
                                     onClick={() => setEditing(editing === 'bg' ? null : 'bg')}
                                 />
-                                <span>{bgColor}</span>
+                                <span>{formatColor(bgColor, colorFormat)}</span>
                             </div>
                         </div>
+
+                        {renderFormatSwitch()}
 
                         {editing && (
                             <>
@@ -1055,12 +1300,80 @@ export function App() {
                         </div>
                     </div>
                 )}
+                {!loading && view === 'extract' && (
+                    <>
+                        <div className="extract-card">
+                            <label className="upload-zone">
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="upload-input"
+                                    onChange={handleImageUpload}
+                                />
+                                {extractedImageUrl ? (
+                                    <img
+                                        src={extractedImageUrl}
+                                        alt={extractFileName ?? 'Uploaded preview'}
+                                        className="extract-preview"
+                                    />
+                                ) : (
+                                    <div className="upload-placeholder">
+                                        <Upload size={22} strokeWidth={1.75} />
+                                        <span>Upload Image</span>
+                                    </div>
+                                )}
+                            </label>
+
+                            {extractedImageUrl && (
+                                <label className="export-btn upload-change-btn">
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="upload-input"
+                                        onChange={handleImageUpload}
+                                    />
+                                    Change Image
+                                </label>
+                            )}
+
+                            {renderFormatSwitch()}
+                        </div>
+
+                        {extractedColors.length > 0 && (
+                            <>
+                                <div className="palette">
+                                    {extractedColors.map((hex, idx) => {
+                                        const key = `extract-${idx}`;
+                                        const label = formatColor(hex, colorFormat);
+                                        return (
+                                            <button
+                                                key={key}
+                                                type="button"
+                                                className="swatch"
+                                                onClick={() => copyText(label, key)}
+                                                title="Click to copy">
+                                                <span className="swatch-box" style={{backgroundColor: hex}} />
+                                                <span className="swatch-role">
+                                                    {PALETTE_ROLES[idx] ?? `Color ${idx + 1}`}
+                                                </span>
+                                                <span>{copiedKey === key ? 'Copied' : label}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {renderExportRow(extractedColors, PALETTE_ROLES, extractFileName ?? 'Image Palette')}
+                            </>
+                        )}
+                    </>
+                )}
                 {!loading && view === 'saved' && (
                     <>
                         {savedPalettes.length === 0 ? (
                             <p className="hint">No saved palettes yet. Hit Save on any palette to keep it here.</p>
                         ) : (
                             <div className="saved-list">
+                                {renderFormatSwitch()}
                                 {savedPalettes.map((entry) => (
                                     <div key={entry.id} className="saved-card">
                                         <div className="saved-card-header">
@@ -1075,15 +1388,16 @@ export function App() {
                                         <div className="saved-swatches">
                                             {entry.colors.map((hex, idx) => {
                                                 const key = `saved-${entry.id}-${idx}`;
+                                                const label = formatColor(hex, colorFormat);
                                                 return (
                                                     <button
                                                         key={key}
                                                         type="button"
                                                         className="swatch"
-                                                        onClick={() => copyText(hex, key)}
+                                                        onClick={() => copyText(label, key)}
                                                         title="Click to copy">
                                                         <span className="swatch-box" style={{backgroundColor: hex}} />
-                                                        <span>{copiedKey === key ? 'Copied' : hex}</span>
+                                                        <span>{copiedKey === key ? 'Copied' : label}</span>
                                                     </button>
                                                 );
                                             })}
@@ -1095,6 +1409,11 @@ export function App() {
                     </>
                 )}
             </main>
+
+            <div className="corner-logo" aria-label="ColorWork">
+                <img src="/favicon/favicon.png?v=2" alt="" className="corner-logo-img" />
+                <span className="corner-logo-text">ColorWork</span>
+            </div>
         </>
     );
 }
