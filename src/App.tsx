@@ -1221,48 +1221,51 @@ export function App() {
                 )}
 
                 {!loading && view === 'contrast' && (
-                    <div className="mixer-card">
-                        <div className="mixer-inputs">
-                            <div className="mixer-col">
-                                <span>Text</span>
+                    <div className="contrast-card">
+                        <div className="contrast-controls">
+                            <div className="mixer-inputs">
+                                <div className="mixer-col">
+                                    <span>Text</span>
+                                    <button
+                                        type="button"
+                                        className={`color-swatch-btn ${editing === 'text' ? 'active' : ''}`}
+                                        aria-label="Edit text color"
+                                        style={{backgroundColor: textColor}}
+                                        onClick={() => setEditing(editing === 'text' ? null : 'text')}
+                                    />
+                                    <span>{formatColor(textColor, colorFormat)}</span>
+                                </div>
+
                                 <button
                                     type="button"
-                                    className={`color-swatch-btn ${editing === 'text' ? 'active' : ''}`}
-                                    aria-label="Edit text color"
-                                    style={{backgroundColor: textColor}}
-                                    onClick={() => setEditing(editing === 'text' ? null : 'text')}
-                                />
-                                <span>{formatColor(textColor, colorFormat)}</span>
+                                    className="swap-btn"
+                                    aria-label="Swap colors"
+                                    title="Swap colors"
+                                    onClick={() => {
+                                        setTextColor(bgColor);
+                                        setBgColor(textColor);
+                                    }}>
+                                    ⇄
+                                </button>
+
+                                <div className="mixer-col">
+                                    <span>Background</span>
+                                    <button
+                                        type="button"
+                                        className={`color-swatch-btn ${editing === 'bg' ? 'active' : ''}`}
+                                        aria-label="Edit background color"
+                                        style={{backgroundColor: bgColor}}
+                                        onClick={() => setEditing(editing === 'bg' ? null : 'bg')}
+                                    />
+                                    <span>{formatColor(bgColor, colorFormat)}</span>
+                                </div>
                             </div>
 
-                            <button
-                                type="button"
-                                className="swap-btn"
-                                aria-label="Swap colors"
-                                onClick={() => {
-                                    setTextColor(bgColor);
-                                    setBgColor(textColor);
-                                }}>
-                                ⇄
-                            </button>
-
-                            <div className="mixer-col">
-                                <span>Background</span>
-                                <button
-                                    type="button"
-                                    className={`color-swatch-btn ${editing === 'bg' ? 'active' : ''}`}
-                                    aria-label="Edit background color"
-                                    style={{backgroundColor: bgColor}}
-                                    onClick={() => setEditing(editing === 'bg' ? null : 'bg')}
-                                />
-                                <span>{formatColor(bgColor, colorFormat)}</span>
-                            </div>
+                            {renderFormatSwitch()}
                         </div>
 
-                        {renderFormatSwitch()}
-
                         {editing && (
-                            <>
+                            <div className="contrast-picker-box">
                                 <HexColorPicker
                                     color={editing === 'text' ? textColor : bgColor}
                                     onChange={setEditingColor}
@@ -1274,7 +1277,7 @@ export function App() {
                                     color={editing === 'text' ? textColor : bgColor}
                                     onChange={setEditingColor}
                                 />
-                            </>
+                            </div>
                         )}
 
                         <div className="contrast-preview" style={{color: textColor, backgroundColor: bgColor}}>
@@ -1282,21 +1285,30 @@ export function App() {
                             <p>Doom demands banana split!</p>
                         </div>
 
-                        <div className="contrast-ratio">{ratio.toFixed(2)} : 1</div>
+                        <div className="contrast-result">
+                            <div className="contrast-ratio-block">
+                                <span className="contrast-ratio-label">Contrast Ratio</span>
+                                <div className="contrast-ratio">{ratio.toFixed(2)} : 1</div>
+                            </div>
 
-                        <div className="mode-row">
-                            {[
-                                {label: 'AA text', min: 4.5},
-                                {label: 'AA large', min: 3},
-                                {label: 'AAA text', min: 7},
-                            ].map(({label, min}) => {
-                                const ok = ratio >= min;
-                                return (
-                                    <span key={label} className={`badge ${ok ? 'pass' : 'fail'}`}>
-                                        {label}: {ok ? 'Pass' : 'Fail'}
-                                    </span>
-                                );
-                            })}
+                            <div className="contrast-checks">
+                                {[
+                                    {label: 'AA Text', req: '4.5:1', min: 4.5},
+                                    {label: 'AA Large', req: '3.0:1', min: 3},
+                                    {label: 'AAA Text', req: '7.0:1', min: 7},
+                                ].map(({label, req, min}) => {
+                                    const ok = ratio >= min;
+                                    return (
+                                        <div key={label} className={`contrast-check-item ${ok ? 'pass' : 'fail'}`}>
+                                            <span className="contrast-check-label">{label}</span>
+                                            <span className="contrast-check-req">{req}</span>
+                                            <span className={`badge ${ok ? 'pass' : 'fail'}`}>
+                                                {ok ? 'Pass' : 'Fail'}
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
                         </div>
                     </div>
                 )}
