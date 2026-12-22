@@ -23,7 +23,7 @@ import {
 const GOLDEN_RATIO_CONJUGATE = 0.618033988749895;
 const PALETTE_ROLES = ['Primary', 'Accent', 'Secondary', 'Tertiary', 'Highlight'];
 
-type ViewMode = 'picker' | 'wheel' | 'mixer' | 'contrast' | 'blend' | 'extract' | 'saved';
+type ViewMode = 'picker' | 'wheel' | 'mixer' | 'contrast' | 'blend' | 'extract' | 'saved' | 'notfound';
 type HarmonyMode = 'complementary' | 'triadic' | 'analogous' | 'split' | 'tetradic' | 'square' | 'monochromatic';
 type ExportFormat = 'css' | 'json';
 type ColorFormat = 'hex' | 'rgb' | 'hsl' | 'hsv';
@@ -63,6 +63,11 @@ const THEME_KEY = 'colorwork-theme';
 
 type ThemeMode = 'light' | 'dark';
 
+function loadInitialView(): ViewMode {
+    const path = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (path === '/' || path === '/index.html') return 'picker';
+    return 'notfound';
+}
 function loadInitialTheme(): ThemeMode {
     try {
         const stored = localStorage.getItem(THEME_KEY);
@@ -474,7 +479,7 @@ function blendColors(baseHex: string, topHex: string, mode: BlendMode): string {
 }
 
 export function App() {
-    const [view, setView] = useState<ViewMode>('picker');
+    const [view, setView] = useState<ViewMode>(loadInitialView);
     const [menuOpen, setMenuOpen] = useState(false);
     const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
     const [loading, setLoading] = useState(true);
@@ -732,19 +737,31 @@ export function App() {
         }, 'image/png');
     };
 
-    const renderFormatSwitch = () => (
-        <div className="format-switch" role="group" aria-label="Color code format">
-            {COLOR_FORMATS.map((fmt) => (
-                <button
-                    key={fmt.id}
-                    type="button"
-                    className={`format-btn ${colorFormat === fmt.id ? 'active' : ''}`}
-                    onClick={() => setColorFormat(fmt.id)}>
-                    {fmt.label}
-                </button>
-            ))}
-        </div>
-    );
+    const renderFormatSwitch = () => {
+        const activeIndex = Math.max(
+            0,
+            COLOR_FORMATS.findIndex((fmt) => fmt.id === colorFormat),
+        );
+
+        return (
+            <div className="format-switch" role="group" aria-label="Color code format">
+                <span
+                    className="format-thumb"
+                    aria-hidden="true"
+                    style={{transform: `translateX(${activeIndex * 100}%)`}}
+                />
+                {COLOR_FORMATS.map((fmt) => (
+                    <button
+                        key={fmt.id}
+                        type="button"
+                        className={`format-btn ${colorFormat === fmt.id ? 'active' : ''}`}
+                        onClick={() => setColorFormat(fmt.id)}>
+                        {fmt.label}
+                    </button>
+                ))}
+            </div>
+        );
+    };
 
     const renderExportRow = (colors: string[], names?: string[], label = viewMeta[view].title) => (
         <div className="export-row">
@@ -781,6 +798,7 @@ export function App() {
         blend: {title: 'Blend Modes', sub: 'CSS / W3C Compositing Modes'},
         extract: {title: 'Image Extractor', sub: 'Canvas Pixel Color Sampling'},
         saved: {title: 'Saved Palettes', sub: 'Stored Locally in Browser'},
+        notfound: {title: '404', sub: 'Page Not Found'},
     };
 
     const navItems: {id: ViewMode; label: string; icon: ReactNode; badge?: number}[] = [
@@ -827,6 +845,9 @@ export function App() {
                             type="button"
                             className={`side-menu-item ${view === item.id ? 'active' : ''}`}
                             onClick={() => {
+                                if (window.location.pathname !== '/') {
+                                    window.history.pushState({}, '', '/');
+                                }
                                 setView(item.id);
                                 setMenuOpen(false);
                             }}>
@@ -864,7 +885,21 @@ export function App() {
                         </div>
                     </div>
                 ) : null}
-
+                {!loading && view === 'notfound' && (
+                    <div className="notfound-card">
+                        <div className="notfound-code">404</div>
+                        <p className="hint">This page doesn’t exist in ColorWork.</p>
+                        <button
+                            type="button"
+                            className="export-btn"
+                            onClick={() => {
+                                window.history.pushState({}, '', '/');
+                                setView('picker');
+                            }}>
+                            Back to Color Picker
+                        </button>
+                    </div>
+                )}
                 {!loading && view === 'picker' && (
                     <>
                         <div className="picker-card">
@@ -968,14 +1003,14 @@ export function App() {
                                 <div className="color-wheel" />
                                 {getHarmonyColors(h, s, v, harmonyMode).map((item, idx) => {
                                     const rad = ((item.angle - 90) * Math.PI) / 180;
-                                    const radius = 78;
-                                    const x = 110 + radius * Math.cos(rad);
-                                    const y = 110 + radius * Math.sin(rad);
+                                    const radiusPct = 35.5; // matches 78 / 220
+                                    const xPct = 50 + radiusPct * Math.cos(rad);
+                                    const yPct = 50 + radiusPct * Math.sin(rad);
                                     return (
                                         <div
                                             key={idx}
                                             className="wheel-dot"
-                                            style={{left: `${x}px`, top: `${y}px`, backgroundColor: item.hex}}
+                                            style={{left: `${xPct}%`, top: `${yPct}%`, backgroundColor: item.hex}}
                                         />
                                     );
                                 })}
