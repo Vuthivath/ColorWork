@@ -95,10 +95,18 @@
     will-change: transform;
     contain: layout paint;
     transition: transform 0.18s ease-out;
+    visibility: hidden;
+    transition:
+        transform 0.18s ease-out,
+        visibility 0s linear 0.18s;
 }
 
 .side-menu.open {
     transform: translate3d(0, 0, 0);
+    visibility: visible;
+    transition:
+        transform 0.18s ease-out,
+        visibility 0s linear 0s;
 }
 
 .side-menu-header {
@@ -178,6 +186,11 @@
 
 .side-menu-item:hover {
     background: var(--surface-hover);
+}
+
+.side-menu-item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
 }
 
 .side-menu-item.active {
@@ -1031,7 +1044,25 @@ h1 {
 }
 
 .upload-input {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.upload-zone:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--shadow-strong);
+}
+
+.upload-change-btn:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--shadow-strong);
 }
 
 .upload-placeholder {
@@ -1046,14 +1077,24 @@ h1 {
 }
 
 .extract-preview {
-    width: 100%;
+    width: auto;
+    max-width: 100%;
     max-height: 210px;
-    object-fit: cover;
+    object-fit: contain;
     display: block;
+    padding: 0.4rem;
+    box-sizing: border-box;
 }
 
 .upload-change-btn {
     cursor: pointer;
+}
+
+.extract-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
 }
 
 @media (max-width: 720px) {

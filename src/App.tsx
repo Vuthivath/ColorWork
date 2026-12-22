@@ -27,6 +27,50 @@ type ViewMode = 'picker' | 'wheel' | 'mixer' | 'contrast' | 'blend' | 'extract' 
 type HarmonyMode = 'complementary' | 'triadic' | 'analogous' | 'split' | 'tetradic' | 'square' | 'monochromatic';
 type ExportFormat = 'css' | 'json';
 type ColorFormat = 'hex' | 'rgb' | 'hsl' | 'hsv';
+type EyeDropperInstance = {open: () => Promise<{sRGBHex: string}>};
+type VisionMode = 'normal' | 'protanopia' | 'deuteranopia' | 'tritanopia' | 'achromatopsia';
+
+const VISION_MODES: {id: VisionMode; label: string}[] = [
+    {id: 'normal', label: 'Normal'},
+    {id: 'protanopia', label: 'Protanopia'},
+    {id: 'deuteranopia', label: 'Deuteranopia'},
+    {id: 'tritanopia', label: 'Tritanopia'},
+    {id: 'achromatopsia', label: 'Achromatopsia'},
+];
+
+const VISION_MATRICES: Record<Exclude<VisionMode, 'normal'>, [number, number, number][]> = {
+    protanopia: [
+        [0.567, 0.433, 0.0],
+        [0.558, 0.442, 0.0],
+        [0.0, 0.242, 0.758],
+    ],
+    deuteranopia: [
+        [0.625, 0.375, 0.0],
+        [0.7, 0.3, 0.0],
+        [0.0, 0.3, 0.7],
+    ],
+    tritanopia: [
+        [0.95, 0.05, 0.0],
+        [0.0, 0.433, 0.567],
+        [0.0, 0.475, 0.525],
+    ],
+    achromatopsia: [
+        [0.299, 0.587, 0.114],
+        [0.299, 0.587, 0.114],
+        [0.299, 0.587, 0.114],
+    ],
+};
+
+function simulateVision(hex: string, mode: VisionMode): string {
+    if (mode === 'normal' || !isValidHex(hex)) return hex;
+    const [r, g, b] = hexToRgbNorm(hex);
+    const m = VISION_MATRICES[mode];
+    return rgbNormToHex(
+        m[0][0] * r + m[0][1] * g + m[0][2] * b,
+        m[1][0] * r + m[1][1] * g + m[1][2] * b,
+        m[2][0] * r + m[2][1] * g + m[2][2] * b,
+    );
+}
 
 const COLOR_FORMATS: {id: ColorFormat; label: string}[] = [
     {id: 'hex', label: 'HEX'},
@@ -68,6 +112,7 @@ function loadInitialView(): ViewMode {
     if (path === '/' || path === '/index.html') return 'picker';
     return 'notfound';
 }
+
 function loadInitialTheme(): ThemeMode {
     try {
         const stored = localStorage.getItem(THEME_KEY);
@@ -115,6 +160,8 @@ const HARMONY_OPTIONS: {id: HarmonyMode; label: string}[] = [
     {id: 'square', label: 'Square (90°)'},
     {id: 'monochromatic', label: 'Monochromatic (tones)'},
 ];
+
+const hasEyeDropper = typeof window !== 'undefined' && 'EyeDropper' in window;
 
 function isValidHex(hex: string): boolean {
     return /^#[0-9a-fA-F]{6}$/.test(hex);
@@ -367,7 +414,6 @@ function getHarmonyColors(h: number, s: number, v: number, mode: HarmonyMode): {
     });
 }
 
-// W3C Compositing and Blending helpers for non-separable modes
 function lumRgb(c: [number, number, number]): number {
     return 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
 }
@@ -493,12 +539,47 @@ export function App() {
             // Storage may be unavailable
         }
     }, [theme]);
+    useEffect(() => {
+        if (!menuOpen) return;
+
+        const getItems = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.side-menu .side-menu-item'));
+
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setMenuOpen(false);
+                return;
+            }
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+
+            const items = getItems();
+            if (items.length === 0) return;
+
+            e.preventDefault();
+            const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+
+            if (e.key === 'Home') {
+                items[0].focus();
+            } else if (e.key === 'End') {
+                items[items.length - 1].focus();
+            } else if (e.key === 'ArrowDown') {
+                const next = currentIndex === -1 ? 0 : (currentIndex + 1) % items.length;
+                items[next].focus();
+            } else if (e.key === 'ArrowUp') {
+                const prev = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+                items[prev].focus();
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [menuOpen]);
 
     // Picker & Wheel state
     const [hsv, setHsv] = useState<[number, number, number]>(() => hexToHsv('#3b82f6'));
     const [hexInput, setHexInput] = useState('#3b82f6');
     const [colorFormat, setColorFormat] = useState<ColorFormat>('hex');
     const [harmonyMode, setHarmonyMode] = useState<HarmonyMode>('complementary');
+    const [visionMode, setVisionMode] = useState<VisionMode>('normal');
     const svRef = useRef<HTMLDivElement>(null);
     const wheelRef = useRef<HTMLDivElement>(null);
 
@@ -525,6 +606,16 @@ export function App() {
     const [extractedImageUrl, setExtractedImageUrl] = useState<string | null>(null);
     const [extractedColors, setExtractedColors] = useState<string[]>([]);
     const [extractFileName, setExtractFileName] = useState<string | null>(null);
+
+    const pickFromScreen = async (onPick: (hex: string) => void) => {
+        try {
+            const EyeDropperCtor = (window as unknown as {EyeDropper: new () => EyeDropperInstance}).EyeDropper;
+            const result = await new EyeDropperCtor().open();
+            if (result?.sRGBHex) onPick(result.sRGBHex.toLowerCase());
+        } catch {
+            // User pressed Esc or browser cancelled
+        }
+    };
 
     const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -568,6 +659,7 @@ export function App() {
     const deletePalette = (id: string) => {
         setSavedPalettes((prev) => prev.filter((p) => p.id !== id));
     };
+
     useEffect(() => {
         const timer = setTimeout(() => setLoading(false), 350);
         return () => clearTimeout(timer);
@@ -601,6 +693,7 @@ export function App() {
         setHsv(hexToHsv('#3b82f6'));
         setHexInput('#3b82f6');
         setHarmonyMode('complementary');
+        setVisionMode('normal');
         setMixA('#3b82f6');
         setMixB('#f59e0b');
         setMixRatio(0.5);
@@ -763,6 +856,20 @@ export function App() {
         );
     };
 
+    const renderVisionSwitch = () => (
+        <div className="mode-row" role="group" aria-label="Color vision simulation">
+            {VISION_MODES.map((opt) => (
+                <button
+                    key={opt.id}
+                    type="button"
+                    className={`mode-btn ${visionMode === opt.id ? 'active' : ''}`}
+                    onClick={() => setVisionMode(opt.id)}>
+                    {opt.label}
+                </button>
+            ))}
+        </div>
+    );
+
     const renderExportRow = (colors: string[], names?: string[], label = viewMeta[view].title) => (
         <div className="export-row">
             <button type="button" className="export-btn" onClick={() => savePalette(colors, label)}>
@@ -811,6 +918,9 @@ export function App() {
         {id: 'saved', label: 'Saved Palettes', icon: <Bookmark size={17} />, badge: savedPalettes.length},
     ];
 
+    const simTextColor = simulateVision(textColor, visionMode);
+    const simBgColor = simulateVision(bgColor, visionMode);
+
     return (
         <>
             <button
@@ -833,7 +943,7 @@ export function App() {
 
             {menuOpen && <div className="menu-backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
 
-            <aside className={`side-menu ${menuOpen ? 'open' : ''}`} aria-label="Menu">
+            <aside className={`side-menu ${menuOpen ? 'open' : ''}`} aria-label="Menu" aria-hidden={!menuOpen}>
                 <div className="side-menu-header">
                     <img src="/favicon/favicon.png?v=2" alt="" className="side-menu-logo" />
                     <div className="side-menu-title">ColorWork</div>
@@ -885,6 +995,7 @@ export function App() {
                         </div>
                     </div>
                 ) : null}
+
                 {!loading && view === 'notfound' && (
                     <div className="notfound-card">
                         <div className="notfound-code">404</div>
@@ -900,6 +1011,7 @@ export function App() {
                         </button>
                     </div>
                 )}
+
                 {!loading && view === 'picker' && (
                     <>
                         <div className="picker-card">
@@ -944,6 +1056,21 @@ export function App() {
                                     readOnly={colorFormat !== 'hex'}
                                     onChange={(e) => handleHexChange(e.target.value)}
                                 />
+                                {hasEyeDropper && (
+                                    <button
+                                        type="button"
+                                        className="copy-icon-btn"
+                                        aria-label="Pick color from screen"
+                                        title="Pick color from screen"
+                                        onClick={() =>
+                                            pickFromScreen((picked) => {
+                                                setHsv(hexToHsv(picked));
+                                                setHexInput(picked);
+                                            })
+                                        }>
+                                        <Pipette size={15} />
+                                    </button>
+                                )}
                                 <button
                                     type="button"
                                     className="copy-icon-btn"
@@ -954,6 +1081,8 @@ export function App() {
                                 </button>
                             </div>
                         </div>
+
+                        {renderVisionSwitch()}
 
                         <div className="palette">
                             {palette.map((hex, index) => {
@@ -966,7 +1095,10 @@ export function App() {
                                         className="swatch"
                                         onClick={() => copyText(label, key)}
                                         title="Click to copy">
-                                        <span className="swatch-box" style={{backgroundColor: hex}} />
+                                        <span
+                                            className="swatch-box"
+                                            style={{backgroundColor: simulateVision(hex, visionMode)}}
+                                        />
                                         <span className="swatch-role">{PALETTE_ROLES[index]}</span>
                                         <span>{copiedKey === key ? 'Copied' : label}</span>
                                     </button>
@@ -1315,7 +1447,9 @@ export function App() {
                             </div>
                         )}
 
-                        <div className="contrast-preview" style={{color: textColor, backgroundColor: bgColor}}>
+                        {renderVisionSwitch()}
+
+                        <div className="contrast-preview" style={{color: simTextColor, backgroundColor: simBgColor}}>
                             <strong>Sample heading</strong>
                             <p>Doom demands banana split!</p>
                         </div>
@@ -1347,6 +1481,7 @@ export function App() {
                         </div>
                     </div>
                 )}
+
                 {!loading && view === 'extract' && (
                     <>
                         <div className="extract-card">
@@ -1372,15 +1507,27 @@ export function App() {
                             </label>
 
                             {extractedImageUrl && (
-                                <label className="export-btn upload-change-btn">
-                                    <input
-                                        type="file"
-                                        accept="image/*"
-                                        className="upload-input"
-                                        onChange={handleImageUpload}
-                                    />
-                                    Change Image
-                                </label>
+                                <div className="extract-actions">
+                                    <label className="export-btn upload-change-btn">
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            className="upload-input"
+                                            onChange={handleImageUpload}
+                                        />
+                                        Change Image
+                                    </label>
+                                    <button
+                                        type="button"
+                                        className="export-btn"
+                                        onClick={() => {
+                                            setExtractedImageUrl(null);
+                                            setExtractedColors([]);
+                                            setExtractFileName(null);
+                                        }}>
+                                        Reset
+                                    </button>
+                                </div>
                             )}
 
                             {renderFormatSwitch()}
@@ -1414,6 +1561,7 @@ export function App() {
                         )}
                     </>
                 )}
+
                 {!loading && view === 'saved' && (
                     <>
                         {savedPalettes.length === 0 ? (
