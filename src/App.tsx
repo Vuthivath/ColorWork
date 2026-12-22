@@ -987,12 +987,43 @@ export function App() {
 
                 {loading ? (
                     <div className="skeleton-wrap" aria-busy="true" aria-label="Loading">
-                        <div className="skeleton skeleton-card" />
-                        <div className="skeleton-row">
-                            {Array.from({length: 5}).map((_, i) => (
-                                <div key={i} className="skeleton skeleton-swatch" />
+                        <div className="skeleton-card">
+                            <div className="skeleton skeleton-sv" />
+                            <div className="skeleton skeleton-hue" />
+                            <div className="skeleton skeleton-switch" />
+                            <div className="skeleton-footer">
+                                <div className="skeleton skeleton-square-btn" />
+                                <div className="skeleton skeleton-input" />
+                                {hasEyeDropper && <div className="skeleton skeleton-square-btn" />}
+                                <div className="skeleton skeleton-square-btn" />
+                            </div>
+                        </div>
+
+                        <div className="skeleton-modes">
+                            {[62, 82, 92, 78, 98].map((w, i) => (
+                                <div key={i} className="skeleton skeleton-pill" style={{width: `${w}px`}} />
                             ))}
                         </div>
+
+                        <div className="skeleton-row">
+                            {Array.from({length: 5}).map((_, i) => (
+                                <div key={i} className="skeleton-swatch">
+                                    <div className="skeleton skeleton-swatch-box" />
+                                    <div className="skeleton-swatch-meta">
+                                        <div className="skeleton skeleton-line" style={{width: '48px'}} />
+                                        <div className="skeleton skeleton-line" style={{width: '62px'}} />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="skeleton-export">
+                            {[56, 86, 80, 86].map((w, i) => (
+                                <div key={i} className="skeleton skeleton-export-btn" style={{width: `${w}px`}} />
+                            ))}
+                        </div>
+
+                        <div className="skeleton skeleton-hint" />
                     </div>
                 ) : null}
 
