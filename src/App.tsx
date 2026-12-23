@@ -1139,7 +1139,7 @@ export function App() {
 
                         {renderExportRow(palette, PALETTE_ROLES)}
 
-                        <p className="hint">Golden ratio hue steps (φ⁻¹ ≈ 0.618). Click a swatch to copy.</p>
+                        <p className="hint">Click a swatch to copy.</p>
                     </>
                 )}
 
