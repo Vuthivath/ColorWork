@@ -902,7 +902,7 @@ export function App() {
         wheel: {title: 'Color Harmony Wheel', sub: 'Color Harmonies'},
         mixer: {title: 'Interactive Color Mixer', sub: 'Blend Two Colors'},
         contrast: {title: 'Contrast Checker', sub: 'WCAG Contrast Ratio'},
-        blend: {title: 'Blend Modes', sub: 'CSS / W3C Compositing Modes'},
+        blend: {title: 'Blend Modes', sub: 'W3C Compositing Modes'},
         extract: {title: 'Image Extractor', sub: 'Canvas Pixel Color Sampling'},
         saved: {title: 'Saved Palettes', sub: 'Stored Locally in Browser'},
         notfound: {title: '404', sub: 'Page Not Found'},
